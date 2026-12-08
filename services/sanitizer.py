@@ -1,3 +1,4 @@
+import html as html_lib
 from html.parser import HTMLParser
 
 ALLOWED = {'b', 'strong', 'i', 'em', 'u', 's', 'ol', 'ul', 'li', 'a',
@@ -61,7 +62,7 @@ class _Sanitizer(HTMLParser):
                     keep[key] = css
             else:
                 keep[key] = val
-        attrs_str = ''.join(f' {k}="{v}"' for k, v in keep.items())
+        attrs_str = ''.join(f' {k}="{html_lib.escape(v, quote=True)}"' for k, v in keep.items())
         self.out.append(f'<{tag}{attrs_str}>')
 
     def handle_startendtag(self, tag, attrs):

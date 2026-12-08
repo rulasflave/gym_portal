@@ -17,6 +17,8 @@ from services.qr_service import generate_qr_code
 from services.notification_service import send_telegram
 from services.mensajeria import crear_mensaje
 from services.permisos import es_super, secciones_de, seccion_de_endpoint, SECCIONES, SECCION_KEYS
+from services.foto_service import cliente_photo_response
+from services.timeutil import local_now
 from extensions import db
 from datetime import datetime, timedelta
 import io
@@ -27,6 +29,29 @@ import json
 admin_bp = Blueprint('admin', __name__)
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
+
+
+def _parse_date(raw):
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw.strip(), '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_float(raw, default=0.0):
+    try:
+        return float(str(raw).replace(',', '').strip())
+    except (ValueError, TypeError):
+        return default
+
+
+def _parse_int(raw, default=None):
+    try:
+        return int(raw)
+    except (ValueError, TypeError):
+        return default
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -60,9 +85,10 @@ def _guard_seccion():
 @login_required
 @admin_required
 def dashboard():
+    hoy = local_now().date()
     total_clientes = Cliente.query.filter_by(activo=True).count()
-    membresias_activas = Cliente.query.filter(Cliente.fecha_fin_membresia >= datetime.now().date(), Cliente.fecha_inicio_membresia <= datetime.now().date()).count()
-    membresias_vencidas = Cliente.query.filter(Cliente.fecha_fin_membresia < datetime.now().date()).count()
+    membresias_activas = Cliente.query.filter(Cliente.fecha_fin_membresia >= hoy, Cliente.fecha_inicio_membresia <= hoy).count()
+    membresias_vencidas = Cliente.query.filter(Cliente.fecha_fin_membresia < hoy).count()
     return render_template('admin/dashboard.html',
                          total_clientes=total_clientes,
                          membresias_activas=membresias_activas,
@@ -119,17 +145,20 @@ def clientes():
                            total_pages=total_pages, page=page, q=q,
                            sort=sort_active, dir=sort_dir_active)
 
-def save_photo(file):
+def _encode_jpeg(file, max_size):
+    im = Image.open(file)
+    im.thumbnail((max_size, max_size))
+    if im.mode in ('RGBA', 'LA', 'P'):
+        im = im.convert('RGB')
+    buf = io.BytesIO()
+    im.save(buf, format='JPEG', quality=80, optimize=True)
+    return buf.getvalue()
+
+
+def save_photo(file, max_size=300):
     if file and file.filename and allowed_file(file.filename):
         try:
-            im = Image.open(file)
-            im.thumbnail((300, 300))
-            if im.mode in ('RGBA', 'LA', 'P'):
-                im = im.convert('RGB')
-            buf = io.BytesIO()
-            im.save(buf, format='JPEG', quality=80, optimize=True)
-            buf.seek(0)
-            return None, buf.read(), 'image/jpeg'
+            return None, _encode_jpeg(file, max_size), 'image/jpeg'
         except Exception:
             return None, None, None
     return None, None, None
@@ -139,11 +168,7 @@ def resize_image_to_base64(file, max_size=1200):
     if not file or not file.filename:
         return None
     try:
-        im = Image.open(file).convert('RGB')
-        im.thumbnail((max_size, max_size))
-        buf = io.BytesIO()
-        im.save(buf, format='JPEG', quality=80, optimize=True)
-        raw = buf.getvalue()
+        raw = _encode_jpeg(file, max_size)
         return 'data:image/jpeg;base64,' + base64.b64encode(raw).decode('ascii')
     except Exception:
         return None
@@ -153,9 +178,7 @@ def resize_image_to_base64(file, max_size=1200):
 @admin_required
 def foto_cliente(id_cliente):
     cliente = Cliente.query.get_or_404(id_cliente)
-    if cliente.foto_data:
-        return Response(cliente.foto_data, mimetype=cliente.foto_mime or 'image/jpeg')
-    return redirect(url_for('static', filename='uploads/' + cliente.foto_url)) if cliente.foto_url else ('', 404)
+    return cliente_photo_response(cliente)
 
 @admin_bp.route('/clientes/nuevo', methods=['GET', 'POST'])
 @login_required
@@ -163,6 +186,9 @@ def foto_cliente(id_cliente):
 def nuevo_cliente():
     if request.method == 'POST':
         numero_registro = request.form.get('numero_registro', '').strip().upper()
+        if not numero_registro:
+            flash('El número de registro es obligatorio', 'error')
+            return redirect(url_for('admin.nuevo_cliente'))
         
         if Cliente.query.filter_by(numero_registro=numero_registro).first():
             flash('El número de registro ya existe', 'error')
@@ -176,8 +202,8 @@ def nuevo_cliente():
         if 'foto' in request.files:
             foto_url, foto_data, foto_mime = save_photo(request.files['foto'])
         
-        fecha_inicio = datetime.strptime(request.form.get('fecha_inicio'), '%Y-%m-%d').date() if request.form.get('fecha_inicio') else None
-        fecha_fin_input = datetime.strptime(request.form.get('fecha_fin'), '%Y-%m-%d').date() if request.form.get('fecha_fin') else None
+        fecha_inicio = _parse_date(request.form.get('fecha_inicio'))
+        fecha_fin_input = _parse_date(request.form.get('fecha_fin'))
         if fecha_inicio and not fecha_fin_input:
             fecha_fin = fecha_inicio + timedelta(days=30)
         else:
@@ -189,7 +215,7 @@ def nuevo_cliente():
             nickname=request.form.get('nickname'),
             telefono=request.form.get('telefono'),
             email=request.form.get('email'),
-            fecha_nacimiento=datetime.strptime(request.form.get('fecha_nacimiento'), '%Y-%m-%d').date() if request.form.get('fecha_nacimiento') else None,
+            fecha_nacimiento=_parse_date(request.form.get('fecha_nacimiento')),
             contacto_emergencia=request.form.get('contacto_emergencia'),
             lesiones_medicas=request.form.get('lesiones_medicas'),
             tipo_membresia=request.form.get('tipo_membresia'),
@@ -263,14 +289,14 @@ def editar_cliente(id_cliente):
         cliente.nickname = request.form.get('nickname')
         cliente.telefono = request.form.get('telefono')
         cliente.email = request.form.get('email')
-        cliente.fecha_nacimiento = datetime.strptime(request.form.get('fecha_nacimiento'), '%Y-%m-%d').date() if request.form.get('fecha_nacimiento') else None
+        cliente.fecha_nacimiento = _parse_date(request.form.get('fecha_nacimiento'))
         cliente.contacto_emergencia = request.form.get('contacto_emergencia')
         cliente.lesiones_medicas = request.form.get('lesiones_medicas')
         cliente.tipo_membresia = request.form.get('tipo_membresia')
         cliente.empresa = request.form.get('empresa')
         cliente.horario = request.form.get('horario')
-        cliente.fecha_inicio_membresia = datetime.strptime(request.form.get('fecha_inicio'), '%Y-%m-%d').date() if request.form.get('fecha_inicio') else None
-        cliente.fecha_fin_membresia = datetime.strptime(request.form.get('fecha_fin'), '%Y-%m-%d').date() if request.form.get('fecha_fin') else None
+        cliente.fecha_inicio_membresia = _parse_date(request.form.get('fecha_inicio'))
+        cliente.fecha_fin_membresia = _parse_date(request.form.get('fecha_fin'))
         if cliente.fecha_inicio_membresia and not cliente.fecha_fin_membresia:
             cliente.fecha_fin_membresia = cliente.fecha_inicio_membresia + timedelta(days=30)
         
@@ -337,13 +363,16 @@ def pagos():
 @admin_required
 def nuevo_pago():
     if request.method == 'POST':
-        id_cliente = request.form.get('id_cliente')
-        cliente = Cliente.query.get_or_404(int(id_cliente))
-        fecha_pago = datetime.strptime(request.form.get('fecha_pago'), '%Y-%m-%d').date()
+        id_cliente = _parse_int(request.form.get('id_cliente'))
+        fecha_pago = _parse_date(request.form.get('fecha_pago'))
+        if id_cliente is None or fecha_pago is None:
+            flash('Cliente y fecha de pago válidos son obligatorios', 'error')
+            return redirect(url_for('admin.nuevo_pago'))
+        cliente = Cliente.query.get_or_404(id_cliente)
         
         pago = Pago(
-            id_cliente=int(id_cliente),
-            monto=float(request.form.get('monto', 0)),
+            id_cliente=id_cliente,
+            monto=max(0.0, _parse_float(request.form.get('monto', 0))),
             fecha_pago=fecha_pago,
             metodo_pago=request.form.get('metodo_pago'),
             concepto=request.form.get('concepto')
@@ -361,7 +390,7 @@ def nuevo_pago():
         return redirect(url_for('admin.pagos'))
     
     clientes = Cliente.query.order_by(Cliente.numero_registro).all()
-    return render_template('admin/pago_form.html', clientes=clientes, today=datetime.now().strftime('%Y-%m-%d'), pago=None)
+    return render_template('admin/pago_form.html', clientes=clientes, today=local_now().strftime('%Y-%m-%d'), pago=None)
 
 @admin_bp.route('/pagos/<int:id_pago>/editar', methods=['GET', 'POST'])
 @login_required
@@ -369,9 +398,15 @@ def nuevo_pago():
 def editar_pago(id_pago):
     pago = Pago.query.get_or_404(id_pago)
     if request.method == 'POST':
-        pago.id_cliente = int(request.form.get('id_cliente'))
-        pago.monto = float(request.form.get('monto', 0))
-        pago.fecha_pago = datetime.strptime(request.form.get('fecha_pago'), '%Y-%m-%d').date()
+        id_cliente = _parse_int(request.form.get('id_cliente'))
+        fecha_pago = _parse_date(request.form.get('fecha_pago'))
+        if id_cliente is None or fecha_pago is None:
+            flash('Cliente y fecha de pago válidos son obligatorios', 'error')
+            return redirect(url_for('admin.editar_pago', id_pago=id_pago))
+        Cliente.query.get_or_404(id_cliente)
+        pago.id_cliente = id_cliente
+        pago.monto = max(0.0, _parse_float(request.form.get('monto', 0)))
+        pago.fecha_pago = fecha_pago
         pago.metodo_pago = request.form.get('metodo_pago')
         pago.concepto = request.form.get('concepto')
         db.session.commit()
@@ -427,6 +462,15 @@ def noticias():
                            total_pages=total_pages, page=page, q=q,
                            sort=sort_active, dir=sort_dir_active)
 
+@admin_bp.route('/noticias/<int:id_noticia>/imagen')
+@login_required
+@admin_required
+def noticia_imagen(id_noticia):
+    noticia = Noticia.query.get_or_404(id_noticia)
+    if not noticia.imagen_data:
+        return ('', 404)
+    return Response(noticia.imagen_data, mimetype=noticia.imagen_mime or 'image/jpeg')
+
 @admin_bp.route('/noticias/nueva', methods=['GET', 'POST'])
 @login_required
 @admin_required
@@ -437,25 +481,20 @@ def nueva_noticia():
         imagen_url = request.form.get('imagen_url')
         activa = request.form.get('activa') == 'on'
         
-        imagen_file = request.files.get('imagen_file')
-        if imagen_file and imagen_file.filename:
-            import os
-            from flask import current_app
-            ext = imagen_file.filename.rsplit('.', 1)[-1].lower()
-            if ext in ('jpg', 'jpeg', 'png', 'gif'):
-                filename = f"noticia_{datetime.now().strftime('%Y%m%d%H%M%S')}.{ext}"
-                upload_dir = os.path.join(current_app.static_folder, 'uploads', 'noticias')
-                os.makedirs(upload_dir, exist_ok=True)
-                imagen_file.save(os.path.join(upload_dir, filename))
-                imagen_url = f"/static/uploads/noticias/{filename}"
+        _, img_data, img_mime = save_photo(request.files.get('imagen_file'), max_size=1200)
         
         noticia = Noticia(
             titulo=titulo,
             contenido=contenido,
             imagen_url=imagen_url if imagen_url else None,
+            imagen_data=img_data,
+            imagen_mime=img_mime,
             activa=activa
         )
         db.session.add(noticia)
+        if img_data:
+            db.session.flush()
+            noticia.imagen_url = url_for('admin.noticia_imagen', id_noticia=noticia.id_noticia)
         db.session.commit()
         flash('Noticia creada exitosamente', 'success')
         return redirect(url_for('admin.noticias'))
@@ -474,20 +513,17 @@ def editar_noticia(id_noticia):
         noticia.activa = request.form.get('activa') == 'on'
         
         imagen_url = request.form.get('imagen_url')
-        imagen_file = request.files.get('imagen_file')
+        _, img_data, img_mime = save_photo(request.files.get('imagen_file'), max_size=1200)
         
-        if imagen_file and imagen_file.filename:
-            import os
-            from flask import current_app
-            ext = imagen_file.filename.rsplit('.', 1)[-1].lower()
-            if ext in ('jpg', 'jpeg', 'png', 'gif'):
-                filename = f"noticia_{datetime.now().strftime('%Y%m%d%H%M%S')}.{ext}"
-                upload_dir = os.path.join(current_app.static_folder, 'uploads', 'noticias')
-                os.makedirs(upload_dir, exist_ok=True)
-                imagen_file.save(os.path.join(upload_dir, filename))
-                imagen_url = f"/static/uploads/noticias/{filename}"
-        
-        noticia.imagen_url = imagen_url if imagen_url else None
+        if img_data:
+            noticia.imagen_data = img_data
+            noticia.imagen_mime = img_mime
+            noticia.imagen_url = url_for('admin.noticia_imagen', id_noticia=noticia.id_noticia)
+        else:
+            noticia.imagen_url = imagen_url if imagen_url else None
+            if not imagen_url:
+                noticia.imagen_data = None
+                noticia.imagen_mime = None
         db.session.commit()
         flash('Noticia actualizada exitosamente', 'success')
         return redirect(url_for('admin.noticias'))
@@ -701,14 +737,22 @@ def aprobar_solicitud(id_solicitud):
         crear_mensaje(s.id_cliente, 'Foto aprobada', '¡Tu foto fue aprobada ✅ Ya está actualizada en tu perfil!', es_automatico=True)
         flash(f'Foto de {s.cliente.nombre_completo} aprobada', 'success')
     elif s.tipo == 'pago':
-        fecha_pago = datetime.now().date()
+        fecha_pago = local_now().date()
         base = s.cliente.fecha_fin_membresia if s.cliente.fecha_fin_membresia and s.cliente.fecha_fin_membresia > fecha_pago else fecha_pago
         nuevo_fin = base + timedelta(days=30)
         s.cliente.fecha_inicio_membresia = fecha_pago
         s.cliente.fecha_fin_membresia = nuevo_fin
+        monto_val = max(0.0, _parse_float(ctx.get('monto', 0)))
+        db.session.add(Pago(
+            id_cliente=s.id_cliente,
+            monto=monto_val,
+            fecha_pago=fecha_pago,
+            metodo_pago='Comprobante',
+            concepto='Renovación de membresía (portal)',
+        ))
         crear_mensaje(s.id_cliente, 'Pago aprobado',
-                      f'Tu pago fue aprobado ✅ Tu membrecía vence el {nuevo_fin.strftime("%d/%m/%Y")}.', es_automatico=True)
-        flash(f'Pago de {s.cliente.nombre_completo} aprobado. Membrecía vence {nuevo_fin.strftime("%d/%m/%Y")}', 'success')
+                      f'Tu pago fue aprobado ✅ Tu membresía vence el {nuevo_fin.strftime("%d/%m/%Y")}.', es_automatico=True)
+        flash(f'Pago de {s.cliente.nombre_completo} aprobado. Membresía vence {nuevo_fin.strftime("%d/%m/%Y")}', 'success')
     else:
         flash(f'Tipo de solicitud no soportado: {s.tipo}', 'error')
         return redirect(url_for('admin.solicitudes'))
@@ -855,6 +899,9 @@ def activar_administrador(id_admin):
 @admin_required
 def desactivar_administrador(id_admin):
     admin_obj = Admin.query.get_or_404(id_admin)
+    if admin_obj.rol == 'superadmin':
+        flash('La cuenta super admin no se puede modificar', 'error')
+        return redirect(url_for('admin.administradores'))
     if admin_obj.id_admin == current_user.id_admin:
         flash('No puedes desactivar tu propia cuenta', 'error')
         return redirect(url_for('admin.administradores'))

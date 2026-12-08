@@ -141,3 +141,23 @@ def test_menu_admin_badge_pendientes(app, client):
     resp = client.get('/vitelas/admin/dashboard')
     assert b'mensajes' in resp.data.lower()
     assert b'solicitudes' in resp.data.lower() or b'validaciones' in resp.data.lower()
+
+
+def test_aprobar_pago_crea_registro_pago(app, client):
+    from models.pago import Pago
+    cid = _cliente(app, num='V607')
+    with app.app_context():
+        s = SolicitudValidacion(id_cliente=cid, tipo='pago', estado='pendiente',
+                                contexto=json.dumps({'monto': '750', 'mime': 'image/jpeg', 'data': 'YQ=='}))
+        db.session.add(s)
+        db.session.commit()
+        sid = s.id_solicitud
+    _login_admin(app, client, email='soladmin2@test.com')
+    r = client.post(f'/vitelas/admin/solicitudes/{sid}/aprobar', follow_redirects=True)
+    assert r.status_code == 200
+    with app.app_context():
+        pago = Pago.query.filter_by(id_cliente=cid).first()
+        assert pago is not None
+        assert float(pago.monto) == 750.0
+        cli = db.session.get(Cliente, cid)
+        assert cli.fecha_fin_membresia is not None

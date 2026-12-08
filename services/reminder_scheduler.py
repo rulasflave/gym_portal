@@ -1,12 +1,13 @@
-from datetime import date, timedelta
+from datetime import timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 from models.cliente import Cliente
 from models.configuracion_recordatorio import ConfiguracionRecordatorio
 from models.recordatorio_enviado import RecordatorioEnviado
 from services.notification_service import send_telegram
+from services.timeutil import TZ_LOCAL, local_now
 from extensions import db
 
-scheduler = BackgroundScheduler()
+scheduler = BackgroundScheduler(timezone=TZ_LOCAL)
 
 
 def send_reminders():
@@ -16,7 +17,7 @@ def send_reminders():
         if not config.activo:
             return
 
-        target_date = date.today() + timedelta(days=config.dias_antes)
+        target_date = local_now().date() + timedelta(days=config.dias_antes)
 
         clientes = Cliente.query.filter(
             Cliente.fecha_fin_membresia == target_date,
@@ -44,6 +45,16 @@ def send_reminders():
         db.session.commit()
 
 
+def _parse_horario(horario):
+    try:
+        hora, minuto = map(int, (horario or '').split(':'))
+        if 0 <= hora <= 23 and 0 <= minuto <= 59:
+            return hora, minuto
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return 9, 0
+
+
 def init_scheduler(app):
     scheduler.app = app
 
@@ -54,7 +65,11 @@ def init_scheduler(app):
         except Exception:
             horario = '09:00'
 
-        hora, minuto = map(int, horario.split(':'))
+        hora, minuto = _parse_horario(horario)
 
-        scheduler.add_job(send_reminders, 'cron', hour=hora, minute=minuto)
-        scheduler.start()
+        scheduler.add_job(
+            send_reminders, 'cron', hour=hora, minute=minuto,
+            id='send_reminders', replace_existing=True,
+        )
+        if not scheduler.running:
+            scheduler.start()

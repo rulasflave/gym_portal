@@ -127,6 +127,7 @@ def migrate_config_column(app):
             ])
 
             ensure_columns('admins', [('permisos', 'TEXT')])
+            ensure_columns('noticias', [('imagen_data', 'BYTEA'), ('imagen_mime', 'VARCHAR(50)')])
         except Exception as e:
             print(f"Migration entrenamiento skip: {e}")
             try:
@@ -240,6 +241,10 @@ def create_app(config_class=Config):
     @app.route('/')
     def index():
         return render_template('home/index.html')
+
+    @app.route('/favicon.ico')
+    def favicon():
+        return redirect(url_for('static', filename='ax/assets/images/axis-isotipo.svg'))
 
     @app.cli.command("init-db")
     def init_db_command():

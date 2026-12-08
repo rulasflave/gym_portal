@@ -9,6 +9,7 @@ from models.solicitud_validacion import SolicitudValidacion
 from werkzeug.security import generate_password_hash
 from services.qr_service import generate_qr_code
 from services.branding import is_axis
+from services.foto_service import cliente_photo_response
 from routes.admin_portal import save_photo
 from extensions import db
 import base64
@@ -60,6 +61,12 @@ def dashboard():
         noticias=noticias,
         qr_data=qr_data,
         al_dia=al_dia)
+
+@cliente_bp.route('/mi-foto')
+@vitelas_required
+def mi_foto():
+    return cliente_photo_response(current_user)
+
 
 @cliente_bp.route('/perfil')
 @vitelas_required

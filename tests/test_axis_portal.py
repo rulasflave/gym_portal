@@ -198,3 +198,20 @@ def test_ax_logout_redirige_a_ax_login(app, client):
     resp = client.get('/ax/logout')
     assert resp.status_code == 302
     assert resp.headers['Location'].endswith('/ax/login')
+
+
+def test_axis_mi_foto_y_dashboard_sin_403(app, client):
+    with app.app_context():
+        c = Cliente(
+            numero_registro='AX300', nombre_completo='Avatar Axis',
+            usuario_login='AX300', password_hash=generate_password_hash('test123'),
+            primer_login=False, empresa='Axis',
+            foto_data=b'\xff\xd8\xff\xe0', foto_mime='image/jpeg',
+        )
+        db.session.add(c)
+        db.session.commit()
+    client.post('/ax/login', data={'usuario': 'AX300', 'password': 'test123'})
+    html = client.get('/ax/portal/dashboard').get_data(as_text=True)
+    assert '/ax/portal/mi-foto' in html
+    assert '/vitelas/admin/foto/' not in html
+    assert client.get('/ax/portal/mi-foto').status_code == 200

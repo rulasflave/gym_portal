@@ -29,3 +29,9 @@ def test_sanitize_permite_imagenes_multiple():
     html = '<p>a</p><img src="data:image/png;base64,AAA"><p>b</p><img src="data:image/jpeg;base64,BBB">'
     out = sanitize_html(html)
     assert out.count('data:image/') == 2
+
+
+def test_sanitize_escapa_comillas_en_atributos():
+    html = '<a href="https://x.com/?a=1&quot; onclick=&quot;alert(1)">x</a>'
+    out = sanitize_html(html)
+    assert 'onclick="' not in out.lower()

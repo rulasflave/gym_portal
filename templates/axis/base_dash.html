@@ -109,7 +109,7 @@
                 </div>
                 <div class="user-chip" id="userChip">
                     {% if current_user.foto_data or current_user.foto_url %}
-                    <img class="user-avatar" src="{{ url_for('admin.foto_cliente', id_cliente=current_user.id_cliente) }}" alt="avatar">
+                    <img class="user-avatar" src="{{ url_for('axis.mi_foto') }}" alt="avatar">
                     {% else %}
                     <span class="user-avatar user-avatar-fallback">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -148,7 +148,7 @@
         </button>
         <div class="modal-head">
             {% if current_user.foto_data or current_user.foto_url %}
-            <img class="modal-avatar" id="perfilAvatar" src="{{ url_for('admin.foto_cliente', id_cliente=current_user.id_cliente) }}" alt="foto">
+            <img class="modal-avatar" id="perfilAvatar" src="{{ url_for('axis.mi_foto') }}" alt="foto">
             {% else %}
             <span class="modal-avatar modal-avatar-fallback" id="perfilAvatarFallback">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>

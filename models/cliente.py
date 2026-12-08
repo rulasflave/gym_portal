@@ -1,6 +1,7 @@
 from datetime import datetime, date, timezone
 from flask_login import UserMixin
 from extensions import db
+from services.timeutil import local_now
 
 
 class Cliente(UserMixin, db.Model):
@@ -60,14 +61,14 @@ class Cliente(UserMixin, db.Model):
     def is_membresia_activa(self):
         if not self.fecha_inicio_membresia or not self.fecha_fin_membresia:
             return False
-        hoy = date.today()
+        hoy = local_now().date()
         return self.fecha_inicio_membresia <= hoy <= self.fecha_fin_membresia
 
     @property
     def estado_membresia(self):
         if not self.fecha_inicio_membresia:
             return 'sin_fecha'
-        hoy = date.today()
+        hoy = local_now().date()
         if self.fecha_inicio_membresia > hoy:
             return 'pendiente'
         if self.fecha_fin_membresia and hoy > self.fecha_fin_membresia:
@@ -80,14 +81,14 @@ class Cliente(UserMixin, db.Model):
     def dias_para_vencer(self):
         if not self.fecha_fin_membresia:
             return None
-        delta = self.fecha_fin_membresia - date.today()
+        delta = self.fecha_fin_membresia - local_now().date()
         return max(0, delta.days)
 
     @property
     def dias_vencido(self):
         if self.estado_membresia != 'vencida':
             return None
-        delta = date.today() - self.fecha_fin_membresia
+        delta = local_now().date() - self.fecha_fin_membresia
         return max(0, delta.days)
 
     @property

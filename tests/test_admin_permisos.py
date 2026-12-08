@@ -205,3 +205,14 @@ def test_archivo_solicitud_no_accesible_anonimo(client):
     resp = client.get('/vitelas/admin/solicitudes/1/archivo')
     assert resp.status_code != 200
     assert resp.status_code in (302, 403)
+
+
+def test_otro_super_no_puede_desactivar_superadmin(app, client):
+    _crear(app, rol='superadmin', email='sup_a@test.com')
+    _crear(app, rol='superadmin', email='sup_b@test.com')
+    _login(client, 'sup_a@test.com')
+    with app.app_context():
+        id_b = Admin.query.filter_by(email='sup_b@test.com').first().id_admin
+    client.post(f'/vitelas/admin/administradores/{id_b}/desactivar')
+    with app.app_context():
+        assert db.session.get(Admin, id_b).activo is True

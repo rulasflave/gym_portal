@@ -386,3 +386,37 @@ def test_nuevo_cliente_sugiere_registro_v_con_continuidad(app, client):
     body = client.get('/vitelas/admin/clientes/nuevo').data.decode()
     assert 'V003' in body
     assert 'A001' in body
+
+
+def test_noticia_imagen_persiste_en_bd(app, client):
+    import io
+    from PIL import Image
+    from models.noticia import Noticia
+    _login_admin(client, app)
+    buf = io.BytesIO()
+    Image.new('RGB', (400, 300), (10, 80, 160)).save(buf, format='PNG')
+    buf.seek(0)
+    resp = client.post('/vitelas/admin/noticias/nueva', data={
+        'titulo': 'Noticia BD',
+        'contenido': 'Con imagen persistente',
+        'activa': 'on',
+        'imagen_file': (buf, 'banner.png'),
+    }, content_type='multipart/form-data', follow_redirects=True)
+    assert resp.status_code == 200
+    with app.app_context():
+        n = Noticia.query.filter_by(titulo='Noticia BD').one()
+        assert n.imagen_data is not None
+        assert n.imagen_url.endswith(f'/vitelas/admin/noticias/{n.id_noticia}/imagen')
+        url = n.imagen_url
+    assert client.get(url).status_code == 200
+
+
+def test_home_imagenes_no_dan_404(client):
+    import re
+    html = client.get('/').get_data(as_text=True)
+    css = client.get('/static/css/home.css').get_data(as_text=True)
+    paths = set(re.findall(r'/static/[^\s"\'\)]+\.(?:jpg|jpeg|png|webp|svg)', html + '\n' + css))
+    assert paths
+    for p in paths:
+        assert client.get(p).status_code == 200, p
+    assert client.get('/favicon.ico').status_code in (200, 302)

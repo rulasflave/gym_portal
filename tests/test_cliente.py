@@ -354,3 +354,19 @@ def test_perfil_actualizar_nueva_foto_reemplaza_actual(app, client):
         pendientes = SolicitudValidacion.query.filter_by(
             id_cliente=cliente.id_cliente, tipo='foto', estado='pendiente').count()
         assert pendientes == 1
+
+
+def test_cliente_mi_foto_y_dashboard_sin_403(app, client):
+    with app.app_context():
+        c = Cliente(
+            numero_registro='V106', nombre_completo='Avatar Vitelas',
+            usuario_login='V106', password_hash=generate_password_hash('test123'),
+            primer_login=False, foto_data=b'\xff\xd8\xff\xe0', foto_mime='image/jpeg',
+        )
+        db.session.add(c)
+        db.session.commit()
+    client.post('/vitelas/login', data={'usuario': 'V106', 'password': 'test123'})
+    html = client.get('/vitelas/portal/dashboard').get_data(as_text=True)
+    assert '/vitelas/portal/mi-foto' in html
+    assert '/vitelas/admin/foto/' not in html
+    assert client.get('/vitelas/portal/mi-foto').status_code == 200

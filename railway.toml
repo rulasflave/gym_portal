@@ -1,7 +1,7 @@
 [build]
-builder = "nixpacks"
+builder = "railpack"
 
 [deploy]
-startCommand = "gunicorn wsgi:app"
+startCommand = "gunicorn app:create_app()"
 restartPolicyType = "on_failure"
 restartPolicyMaxRetries = 3

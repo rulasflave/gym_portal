@@ -9,6 +9,7 @@ from models.noticia import Noticia
 from models.solicitud_validacion import SolicitudValidacion
 from services.qr_service import generate_qr_code
 from services.branding import is_axis
+from services.foto_service import cliente_photo_response
 from routes.admin_portal import save_photo
 from extensions import db
 import base64
@@ -61,6 +62,12 @@ def dashboard():
         noticias=noticias,
         qr_data=qr_data,
         al_dia=al_dia)
+
+
+@axis_bp.route('/mi-foto')
+@axis_required
+def mi_foto():
+    return cliente_photo_response(current_user)
 
 
 @axis_bp.route('/perfil')
